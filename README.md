@@ -86,6 +86,10 @@ when Jarvis restarts.
 
 - **Ollama** uses the loopback API on port 11434. Install Ollama separately, run
   `ollama pull llama3.2`, then select provider `ollama` and model `llama3.2`.
+  Use **Test provider** in Settings, then try a differently worded command such as
+  “Could you lower the audio to forty percent?” The model proposes an existing
+  tool or asks for missing details. The tool's permissions and approvals still
+  apply. Requests that need a new capability require a new registered tool.
   Choose a compatible multimodal model for Vision.
 - **OpenAI or Gemini** requires a compatible model name and a key saved in
   Windows Credential Manager from Settings. Enable online mode and **Cloud AI

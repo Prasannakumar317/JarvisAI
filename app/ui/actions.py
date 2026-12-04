@@ -164,7 +164,7 @@ class Actions:
             elif reply.tool:
                 self._run_tool(reply.tool, reply.arguments, result)
             else:
-                result(reply.text, True)
+                result(reply.text, not reply.failed)
 
         def result(text, ok):
             self.text_message(self._settings["assistantName"], text)

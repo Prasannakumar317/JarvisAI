@@ -240,3 +240,37 @@ def test_metrics_without_temperature_api(monkeypatch):
 def test_spoken_commands_route_offline(prompt, tool, args):
     reply = Brain(None).choose(prompt, DEFAULTS, {}, {})
     assert (reply.tool, reply.arguments) == (tool, args)
+
+
+@pytest.mark.parametrize(("provider_reply", "tool", "text", "failed"), [
+    ({"kind": "tool", "tool": "open_app", "arguments": {"name": "Notepad"}}, "open_app", "", False),
+    ({"kind": "tool", "tool": "open_app", "arguments": {}}, "", "more detail", False),
+    ({"kind": "tool", "tool": "invented", "arguments": {}}, "", "available Jarvis action", True),
+    ({"kind": "clarify", "text": "Which app should I close?"}, "", "Which app", False),
+    ({"kind": "unsupported", "text": "Jarvis cannot control that device."}, "", "control that device", True),
+    ({"kind": "answer", "text": "Open the Display page in Windows Settings."}, "", "Display page", False),
+])
+def test_model_command_interpretation(store, monkeypatch, provider_reply, tool, text, failed):
+    import json
+
+    registry = Registry(store)
+    registry.add(Tool("open_app", "Open an installed application", App,
+                      lambda *_: pytest.fail("Interpretation must not execute the tool")))
+
+    def fake_provider(config, system, prompt, **options):
+        assert "open_app" in system
+        assert options["json_mode"]["properties"]["tool"]["enum"] == ["", "open_app"]
+        return json.dumps(provider_reply)
+
+    monkeypatch.setattr("app.ai.brain.complete", fake_provider)
+    reply = Brain(registry).choose("Could you deal with that for me?", DEFAULTS, {}, {})
+    assert reply.tool == tool
+    assert text in reply.text
+    assert reply.failed is failed
+
+
+def test_contextual_open_request_goes_to_model():
+    brain = Brain(None)
+    assert brain.local("Open the first result.") is None
+    assert brain.local("Open Notepad and then start a timer.") is None
+    assert brain.local(r"Open C:\Users\Example\note.txt").tool == "open_path"
