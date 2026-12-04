@@ -66,7 +66,7 @@ class Sampler:
         disk = psutil.disk_usage(Path.home().anchor or os.sep)
         battery = optional(psutil.sensors_battery)
         frequency = optional(psutil.cpu_freq)
-        temperatures = optional(psutil.sensors_temperatures) or {}
+        temperatures = optional(lambda: psutil.sensors_temperatures()) or {}
         readings = [entry.current for entries in temperatures.values() for entry in entries
                     if entry.current is not None]
         cores = psutil.cpu_percent(interval=.1 if first else None, percpu=True)

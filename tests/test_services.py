@@ -212,3 +212,16 @@ def test_launcher_only_passes_catalog_executable(monkeypatch, tmp_path):
         platform.launch("notepad & whoami")
     assert "PID 123" in platform.launch("Notepad")
     assert launches == [([str(target)], False)]
+
+
+def test_metrics_without_temperature_api(monkeypatch):
+    import psutil
+
+    monkeypatch.delattr(psutil, "sensors_temperatures", raising=False)
+    sampler = Sampler()
+    try:
+        metrics = sampler.sample()
+        assert metrics["temperature"] is None
+        assert all(0 <= metrics[key] <= 100 for key in ("cpu", "ram", "disk"))
+    finally:
+        sampler.close()
