@@ -25,12 +25,15 @@ class Brain:
         self.session = []
 
     def local(self, text):
-        prompt = text.strip()
-        folded = prompt.casefold()
+        prompt = re.sub(r"^(?:hey )?jarvis[,!:]?\s+", "", text.strip(), flags=re.I)
+        prompt = re.sub(r"^please\s+", "", prompt, flags=re.I)
+        folded = prompt.rstrip(".!?").casefold()
         if folded in {"daily briefing", "give me a daily briefing", "show daily briefing"}:
             return Reply(tool="daily_briefing", arguments={})
         if re.fullmatch(r"(show|check|what is)?\s*(my |the )?(system (status|health)|pc status|performance)[?.]?", folded):
             return Reply(tool="system_status", arguments={})
+        if match := re.fullmatch(r"(?:open|show) (?:windows )?(display|sound|power|network) settings", folded):
+            return Reply(tool="windows_settings", arguments={"section": match[1]})
         if match := re.fullmatch(r"(?:please )?(?:open|launch|start) (.+?)[.!]?", prompt, re.I):
             target = match[1].strip()
             if target.casefold().startswith(("https://", "http://")):
@@ -40,8 +43,16 @@ class Brain:
             return Reply(tool="web_search", arguments={"query": match[1]})
         if match := re.fullmatch(r"(?:set a reminder to |remind me to )(.+?) in (\d+) minutes?\.?$", prompt, re.I):
             return Reply(tool="reminder", arguments={"title": match[1], "minutes": int(match[2])})
-        if match := re.fullmatch(r"(?:set )?(?:system )?volume (?:to )?(\d+)%?", prompt, re.I):
-            return Reply(tool="volume", arguments={"percent": int(match[1])})
+        if match := re.fullmatch(r"(?:set )?(?:system )?(volume|brightness) (?:to )?(\d+)\s*(?:%|percent)?", folded):
+            return Reply(tool=match[1], arguments={"percent": int(match[2])})
+        if folded in {"mute", "mute audio", "mute sound", "unmute", "unmute audio", "unmute sound"}:
+            return Reply(tool="mute", arguments={"muted": folded.startswith("mute")})
+        if match := re.fullmatch(r"set (?:a )?(?:focus )?timer for (\d+) minutes?", folded):
+            return Reply(tool="focus_timer", arguments={"title": "Focus timer", "minutes": int(match[1])})
+        if folded in {"help", "what can you do", "show commands"}:
+            return Reply(text="Try Show system status, Daily briefing, Open Notepad, "
+                              "Remind me to stretch in 5 minutes, Set a timer for 10 minutes, "
+                              "Set volume to 40 percent, Mute audio, or Open display settings.")
         if folded in {"lock computer", "lock my computer", "lock the computer"}:
             return Reply(tool="lock", arguments={})
         if folded in {"sleep", "sleep mode"}:

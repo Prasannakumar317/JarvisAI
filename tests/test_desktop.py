@@ -104,3 +104,24 @@ def test_voice_dispatch_changes_states_and_speaks(tmp_path):
     finally:
         backend.close()
         app.processEvents()
+
+
+def test_voice_model_setup_persists_download_path(tmp_path, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    backend = Bridge(tmp_path)
+    destination = tmp_path / "models" / "whisper-base"
+
+    def download(model, output_dir):
+        assert model == "base"
+        assert Path(output_dir) == destination
+        return output_dir
+
+    monkeypatch.setattr("faster_whisper.utils.download_model", download)
+    try:
+        backend.installVoiceModel()
+        pump_until(lambda: not backend.active)
+        assert backend.store.kv("settings")["whisperModel"] == str(destination.resolve())
+        assert backend.settings["whisperModel"] == str(destination.resolve())
+    finally:
+        backend.close()
+        app.processEvents()

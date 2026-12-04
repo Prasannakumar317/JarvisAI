@@ -23,8 +23,9 @@ for sensitive operations.
    ```
 
 4. To use the microphone, enable desktop app microphone access in Windows Settings,
-   then enable **Local microphone** in Jarvis **Permissions**. With Internet access
-   available once, download the local speech model.
+   then enable **Local microphone** in Jarvis **Permissions**. In **Settings → Voice**,
+   select **Download voice model** to install the base model and configure its folder.
+   For manual installation, use the following command.
 
    ```powershell
    .\.venv\Scripts\python.exe scripts\download-voice-model.py --model base --output "$HOME\JarvisModels\whisper-base"

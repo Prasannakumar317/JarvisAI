@@ -139,15 +139,6 @@ class Actions:
         if not prompt or len(prompt) > 4000 or not self.begin("Thinking", "Interpreting the request"):
             return
         self.text_message("You", prompt)
-        if prompt.casefold() in {"sleep", "sleep mode"}:
-            self.sleeping = True
-            self.finish("Voice activation is suspended.")
-            return
-        if prompt.casefold() in {"explain what is on my screen", "explain this error", "summarize this document",
-                                 "take a screenshot", "take screenshot"}:
-            self.navigate.emit(5)
-            self.finish("Choose a window or area in Vision, then review the capture.")
-            return
         for key, payload in self.store.kv("workflows").items():
             if payload.get("voice") and payload["voice"].casefold() == prompt.casefold():
                 self.active = False
@@ -164,8 +155,14 @@ class Actions:
                 self.finish("Stopped.", False)
             elif error:
                 self.finish("The request could not be processed.", False)
+            elif reply.tool == "sleep":
+                self.sleeping = True
+                self.finish("Voice activation is suspended.")
+            elif reply.tool in {"screenshot", "screen_analysis"}:
+                self.navigate.emit(5)
+                self.finish("Choose a window or area in Vision, then review the capture.")
             elif reply.tool:
-                self._run_tool(reply.tool, reply.arguments, lambda text, ok: result(text, ok))
+                self._run_tool(reply.tool, reply.arguments, result)
             else:
                 result(reply.text, True)
 
@@ -232,6 +229,29 @@ class Actions:
         self.tool("open_app", {"name": target})
 
     @Slot()
+    def installVoiceModel(self):
+        if not self.begin("Processing", "Downloading the Whisper base model. Keep Jarvis open."):
+            return
+        destination = self.store.path.parent / "models" / "whisper-base"
+
+        def download():
+            from faster_whisper.utils import download_model
+
+            return str(Path(download_model("base", output_dir=str(destination))).resolve())
+
+        def installed(path, error):
+            if self.cancel.is_set():
+                self.finish("Stopped.", False)
+                return
+            if error:
+                self.finish(f"Model download failed ({type(error).__name__}). Check your Internet access to Hugging Face and try again.", False)
+                return
+            self.updateSetting("whisperModel", path)
+            self.finish("Voice model installed. Open Conversation, select Speak, and say Show system status.")
+
+        self.submit(installed, download)
+
+    @Slot()
     def listen(self):
         if not self.store.kv("permission").get("microphone"):
             self.set_status("Error", "Enable microphone access in Permissions.")
@@ -252,7 +272,11 @@ class Actions:
                 return
             if error:
                 self.wake_failed = wake
-                self.set_status("Error", f"Voice unavailable ({type(error).__name__}). Check the microphone and local model.")
+                if type(error).__name__ == "LocalEntryNotFoundError":
+                    message = "Voice model missing. Go to Settings → Voice and select Download voice model."
+                else:
+                    message = f"Voice unavailable ({type(error).__name__}). Check the microphone and local model."
+                self.set_status("Error", message)
             elif transcript:
                 self._send(transcript, True)
             elif not wake:

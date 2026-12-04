@@ -225,3 +225,18 @@ def test_metrics_without_temperature_api(monkeypatch):
         assert all(0 <= metrics[key] <= 100 for key in ("cpu", "ram", "disk"))
     finally:
         sampler.close()
+
+
+@pytest.mark.parametrize(("prompt", "tool", "args"), [
+    ("Hey Jarvis, show system status.", "system_status", {}),
+    ("Please open Notepad.", "open_app", {"name": "Notepad"}),
+    ("Daily briefing.", "daily_briefing", {}),
+    ("Set volume to 40 percent.", "volume", {"percent": 40}),
+    ("Set brightness to 60%.", "brightness", {"percent": 60}),
+    ("Unmute audio.", "mute", {"muted": False}),
+    ("Open display settings.", "windows_settings", {"section": "display"}),
+    ("Set a timer for 10 minutes.", "focus_timer", {"title": "Focus timer", "minutes": 10}),
+])
+def test_spoken_commands_route_offline(prompt, tool, args):
+    reply = Brain(None).choose(prompt, DEFAULTS, {}, {})
+    assert (reply.tool, reply.arguments) == (tool, args)

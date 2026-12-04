@@ -921,6 +921,15 @@ ApplicationWindow {
                 Setting { caption: "SAPI speed (−10 to 10)"; field: "voiceSpeed"; numeric: true }
                 Setting { caption: "Voice volume"; field: "volume"; numeric: true }
                 Setting { caption: "Local Whisper model path"; field: "whisperModel" }
+                Button {
+                    text: "Download voice model"
+                    enabled: root.ready
+                    onClicked: backend.installVoiceModel()
+                }
+                Copy {
+                    text: "Download the base speech model once. Speech recognition then runs locally."
+                    color: root.muted
+                }
                 Toggle { text: "Continuous wake-word detection"; field: "wakeEnabled" }
                 Setting { caption: "Wake phrase label"; field: "wakePhrase" }
                 Setting { caption: "Wake model (.onnx)"; field: "wakeModel" }
