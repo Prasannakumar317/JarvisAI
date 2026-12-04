@@ -108,14 +108,8 @@ class Brain:
         )
         try:
             raw = complete(config, system, text.strip(), history=self.session[-12:], json_mode=schema)
-        except httpx.HTTPStatusError as error:
-            if config["provider"] == "ollama" and error.response.status_code == 404:
-                return Reply(text=f"Ollama could not find model {config['model']}. Install it with "
-                                  f"ollama pull {config['model']}, then test the provider in Settings.", failed=True)
-            return Reply(text="The AI provider rejected the request. Use Test provider in Settings.", failed=True)
-        except (httpx.RequestError, RuntimeError):
-            return Reply(text=f"The {config['provider']} provider is unavailable. Check it in Settings → AI Provider. "
-                              "Type Show commands to see the built-in commands.", failed=True)
+        except (httpx.HTTPError, ProviderSetupError) as error:
+            return Reply(text=provider_error(config, error), failed=True)
         except (ValueError, KeyError, TypeError):
             return Reply(text="The AI provider returned an unreadable reply. Try again or check the selected model.",
                          failed=True)
@@ -138,18 +132,50 @@ class Brain:
         return Reply(text="The AI provider returned an unreadable reply. Try rephrasing the request.", failed=True)
 
 
+class ProviderSetupError(RuntimeError):
+    """A provider setting or credential is missing."""
+
+
+def provider_error(config, error):
+    provider = config["provider"]
+    name = {"ollama": "Ollama", "openai": "OpenAI", "gemini": "Gemini"}[provider]
+    if isinstance(error, ProviderSetupError):
+        return str(error)
+    if isinstance(error, httpx.HTTPStatusError):
+        code = error.response.status_code
+        if code == 404:
+            if provider == "ollama":
+                return f"Ollama could not find model {config['model']}. Run ollama pull {config['model']}."
+            return f"{name} could not find or access the selected model. Check Model name in Settings."
+        if code in (401, 403):
+            return f"{name} rejected the credentials or project permissions. Check the API key in Settings."
+        if code == 429:
+            return f"{name} reported a rate limit or exhausted API quota. Check your API usage and billing."
+        return f"{name} rejected the request (HTTP {code}). Check the selected model in Settings."
+    if isinstance(error, httpx.TimeoutException):
+        return f"{name} timed out. Try again, or select a faster model."
+    if isinstance(error, httpx.RequestError):
+        if provider == "ollama":
+            return "Could not connect to Ollama. Start the Ollama app or run ollama serve."
+        return f"Could not connect to {name}. Check your internet connection."
+    return f"{name} returned an unreadable reply. Check the selected model in Settings."
+
+
 def complete(config, system, prompt, history=(), image=None, json_mode=False):
     provider = config["provider"]
     if config["offline"] and provider != "ollama":
-        raise RuntimeError("Offline mode blocks cloud AI requests.")
+        raise ProviderSetupError("Turn off Offline mode to use a cloud provider.")
     base = ENDPOINTS[provider]
     model = config["model"]
     headers = {}
     if provider != "ollama":
         from app.security.credentials import read_credential
-        key = read_credential(provider)
+        try:
+            key = read_credential(provider)
+        except Exception as error:
+            raise ProviderSetupError("Could not read Windows Credential Manager. Check your saved API key.") from error
         if not key:
-            raise RuntimeError("Set the provider key in the OS credential store.")
+            raise ProviderSetupError("Save an API key for the selected provider in Settings → AI Provider.")
         headers["Authorization"] = f"Bearer {key}"
     user = {"role": "user", "content": prompt}
     if image:

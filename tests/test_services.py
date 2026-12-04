@@ -274,3 +274,48 @@ def test_contextual_open_request_goes_to_model():
     assert brain.local("Open the first result.") is None
     assert brain.local("Open Notepad and then start a timer.") is None
     assert brain.local(r"Open C:\Users\Example\note.txt").tool == "open_path"
+
+
+def test_openai_routes_tool_via_chat_api(store, monkeypatch):
+    import json
+
+    import httpx
+
+    client = httpx.Client
+    registry = Registry(store)
+    registry.add(Tool("open_app", "Open application", App,
+                      lambda *_: pytest.fail("Provider request must not execute tool")))
+    config = DEFAULTS | {"offline": False, "provider": "openai", "model": "gpt-4.1-mini"}
+
+    def handle(request):
+        assert str(request.url) == "https://api.openai.com/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer test-key"
+        body = json.loads(request.content)
+        assert body["model"] == "gpt-4.1-mini"
+        assert body["response_format"]["type"] == "json_object"
+        assert body["messages"][-1]["content"] == "Could you bring up my text editor?"
+        answer = {"kind": "tool", "tool": "open_app", "arguments": {"name": "Notepad"}, "text": ""}
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer)}}]})
+
+    monkeypatch.setattr("app.security.credentials.read_credential", lambda provider: "test-key")
+    monkeypatch.setattr("app.ai.brain.httpx.Client",
+                        lambda **options: client(transport=httpx.MockTransport(handle), **options))
+    reply = Brain(registry).choose("Could you bring up my text editor?", config, {}, {})
+    assert (reply.tool, reply.arguments) == ("open_app", {"name": "Notepad"})
+
+
+@pytest.mark.parametrize(("code", "expected"), [
+    (401, "Check the API key"),
+    (404, "selected model"),
+    (429, "rate limit or exhausted API quota"),
+])
+def test_cloud_failures_have_actionable_messages(code, expected):
+    import httpx
+
+    from app.ai.brain import provider_error
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    response = httpx.Response(code, request=request, text="Sensitive provider diagnostic")
+    result = provider_error({"provider": "openai"}, httpx.HTTPStatusError("API failed", request=request, response=response))
+    assert expected in result
+    assert "Sensitive provider diagnostic" not in result

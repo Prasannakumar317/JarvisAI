@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QFileDialog
 
-from app.ai.brain import Brain, complete
+from app.ai.brain import Brain, complete, provider_error
 from app.automation.workflows import Triggers, Workflow
 from app.security.tools import Registry
 from app.services.files import Files
@@ -389,7 +389,7 @@ class Actions:
         def done(value, error):
             if not error and not self.cancel.is_set():
                 self.text_message(self._settings["assistantName"], value)
-            self.finish("Analysis failed. Verify provider access and model compatibility." if error else value, not error)
+            self.finish(provider_error(config, error) if error else value, not error)
 
         if config["provider"] == "ollama":
             start(True)

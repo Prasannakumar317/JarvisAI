@@ -227,8 +227,11 @@ class Bridge(QObject, Actions):
         if not self.begin("Thinking", "Testing the configured provider"):
             return
         config = self._settings.copy()
-        self._analysis(config, "Send a connection test to " + config["provider"] + "?",
-                       lambda: complete(config, "Respond with a brief acknowledgment.", "Connection test"))
+        def check():
+            complete(config, "Reply with a JSON object containing an acknowledgement.", "Connection test", json_mode=True)
+            return f"Connected to {config['provider']} using {config['model']}."
+
+        self._analysis(config, "Send a connection test to " + config["provider"] + "?", check)
 
     @Slot()
     def backup(self):

@@ -891,6 +891,16 @@ ApplicationWindow {
                     Button { text: "Test provider"; enabled: root.ready; onClicked: backend.testProvider() }
                 }
                 Setting { caption: "Model name"; field: "model" }
+                Button {
+                    text: "Use suggested model"
+                    visible: backend.settings.provider === "openai"
+                    onClicked: backend.updateSetting("model", "gpt-4.1-mini")
+                }
+                Copy {
+                    visible: backend.settings.provider === "openai"
+                    text: "OpenAI needs an API key and internet access. API usage is billed separately."
+                    color: root.muted
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     ComboBox { id: credential; model: ["openai","gemini","elevenlabs"] }
