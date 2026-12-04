@@ -378,7 +378,7 @@ class Actions:
 
         self._analysis(config, "Send the reviewed screenshot to " + config["provider"] + "?", analyze)
 
-    def _analysis(self, config, detail, work):
+    def _analysis(self, config, detail, work, on_success=None):
         def start(approved):
             if not approved:
                 self.finish("Action declined.", False)
@@ -388,7 +388,10 @@ class Actions:
 
         def done(value, error):
             if not error and not self.cancel.is_set():
-                self.text_message(self._settings["assistantName"], value)
+                if on_success:
+                    value = on_success(value)
+                else:
+                    self.text_message(self._settings["assistantName"], value)
             self.finish(provider_error(config, error) if error else value, not error)
 
         if config["provider"] == "ollama":

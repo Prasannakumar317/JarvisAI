@@ -94,7 +94,8 @@ when Jarvis restarts.
 - **OpenAI or Gemini** requires a compatible model name and a key saved in
   Windows Credential Manager from Settings. Select **Use suggested model** for
   OpenAI's `gpt-4.1-mini`, or enter a compatible model your API project can access.
-  Cloud providers have rate and usage limits. OpenAI API billing is separate from ChatGPT. Enable online mode and **Cloud AI
+  For Gemini, save a Google AI Studio key under `gemini`, then use **List Gemini
+  models** in Settings to select an available model. Cloud providers have rate and usage limits. OpenAI API billing is separate from ChatGPT. Enable online mode and **Cloud AI
   requests**, then use **Test provider**. Jarvis asks before sending prompts and
   recent context, document excerpts, or image data to the selected provider.
 - **ElevenLabs** requires a voice ID, API key, online mode, and **Send spoken

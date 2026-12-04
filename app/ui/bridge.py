@@ -222,6 +222,22 @@ class Bridge(QObject, Actions):
                     "Credential store unavailable." if error else "Credential saved."), write)
 
     @Slot()
+    def listGeminiModels(self):
+        from app.ai.brain import gemini_models
+
+        if self._settings["provider"] != "gemini" or not self.begin("Thinking", "Looking up Gemini models"):
+            return
+        config = self._settings.copy()
+
+        def loaded(models):
+            self._data["geminiModels"] = models
+            self.dataChanged.emit()
+            return "Choose a Gemini model from the list, then click Test provider."
+
+        self._analysis(config, "Send a model-list request to Gemini using your saved API key?",
+                       lambda: gemini_models(config), on_success=loaded)
+
+    @Slot()
     def testProvider(self):
         from app.ai.brain import complete
         if not self.begin("Thinking", "Testing the configured provider"):

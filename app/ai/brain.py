@@ -8,7 +8,7 @@ import httpx
 ENDPOINTS = {
     "ollama": "http://127.0.0.1:11434",
     "openai": "https://api.openai.com/v1",
-    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
 }
 
 
@@ -146,7 +146,17 @@ def provider_error(config, error):
         if code == 404:
             if provider == "ollama":
                 return f"Ollama could not find model {config['model']}. Run ollama pull {config['model']}."
+            if provider == "gemini":
+                return "Gemini could not find or access that model. Use List Gemini models in Settings."
             return f"{name} could not find or access the selected model. Check Model name in Settings."
+        if provider == "gemini" and code == 400:
+            try:
+                details = error.response.json().get("error", {}).get("details", [])
+                if any(item.get("reason") == "API_KEY_INVALID" for item in details if isinstance(item, dict)):
+                    return "Gemini rejected the API key. Save a Google AI Studio key under gemini in Settings."
+            except (ValueError, TypeError, AttributeError):
+                pass
+            return "Gemini rejected the request (HTTP 400). Check your Gemini key and choose a model using List Gemini models."
         if code in (401, 403):
             return f"{name} rejected the credentials or project permissions. Check the API key in Settings."
         if code == 429:
@@ -161,22 +171,80 @@ def provider_error(config, error):
     return f"{name} returned an unreadable reply. Check the selected model in Settings."
 
 
+def provider_key(provider):
+    from app.security.credentials import read_credential
+
+    try:
+        key = read_credential(provider)
+    except Exception as error:
+        raise ProviderSetupError("Could not read Windows Credential Manager. Check your saved API key.") from error
+    if not key:
+        raise ProviderSetupError("Save an API key for the selected provider in Settings → AI Provider.")
+    return key
+
+
+def gemini_models(config):
+    if config["offline"]:
+        raise ProviderSetupError("Turn off Offline mode to list Gemini models.")
+    headers = {"x-goog-api-key": provider_key("gemini")}
+    available = set()
+    params = {"pageSize": 100}
+    with httpx.Client(timeout=httpx.Timeout(12, connect=4)) as client:
+        for _ in range(10):
+            response = client.get(ENDPOINTS["gemini"] + "/models", headers=headers, params=params)
+            response.raise_for_status()
+            data = response.json()
+            for model in data.get("models", []):
+                name = model.get("name", "").removeprefix("models/")
+                if name.startswith("gemini-") and "generateContent" in model.get("supportedGenerationMethods", []):
+                    available.add(name)
+            token = data.get("nextPageToken")
+            if not token:
+                break
+            params["pageToken"] = token
+    if not available:
+        raise ProviderSetupError("No Gemini content-generation models are available for this key.")
+    return sorted(available)
+
+
+def gemini_complete(config, system, prompt, history, image, json_mode):
+    model = config["model"].strip().removeprefix("models/")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", model):
+        raise ProviderSetupError("Choose a Gemini model under Settings → AI Provider.")
+    headers = {"x-goog-api-key": provider_key("gemini")}
+    parts = [{"text": prompt}]
+    if image:
+        parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(image).decode("ascii")}})
+    contents = [{"role": "model" if msg["role"] == "assistant" else "user",
+                 "parts": [{"text": msg["content"]}]} for msg in history]
+    contents.append({"role": "user", "parts": parts})
+    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents}
+    if json_mode:
+        body["generationConfig"] = {"responseMimeType": "application/json"}
+    with httpx.Client(timeout=httpx.Timeout(28, connect=4)) as client:
+        response = client.post(f"{ENDPOINTS['gemini']}/models/{model}:generateContent", headers=headers, json=body)
+        response.raise_for_status()
+        data = response.json()
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise ValueError("Gemini returned no answer")
+    return "".join(part.get("text", "") for part in candidates[0].get("content", {}).get("parts", [])
+                   if not part.get("thought"))
+
+
+
 def complete(config, system, prompt, history=(), image=None, json_mode=False):
     provider = config["provider"]
     if config["offline"] and provider != "ollama":
         raise ProviderSetupError("Turn off Offline mode to use a cloud provider.")
+    if provider == "gemini":
+        answer = gemini_complete(config, system, prompt, history, image, json_mode)
+        if not answer.strip():
+            raise ValueError("Empty Gemini reply")
+        return answer
     base = ENDPOINTS[provider]
     model = config["model"]
-    headers = {}
-    if provider != "ollama":
-        from app.security.credentials import read_credential
-        try:
-            key = read_credential(provider)
-        except Exception as error:
-            raise ProviderSetupError("Could not read Windows Credential Manager. Check your saved API key.") from error
-        if not key:
-            raise ProviderSetupError("Save an API key for the selected provider in Settings → AI Provider.")
-        headers["Authorization"] = f"Bearer {key}"
+    headers = {"Authorization": f"Bearer {provider_key(provider)}"} if provider == "openai" else {}
     user = {"role": "user", "content": prompt}
     if image:
         encoded = base64.b64encode(image).decode("ascii")

@@ -319,3 +319,54 @@ def test_cloud_failures_have_actionable_messages(code, expected):
     result = provider_error({"provider": "openai"}, httpx.HTTPStatusError("API failed", request=request, response=response))
     assert expected in result
     assert "Sensitive provider diagnostic" not in result
+
+
+def test_gemini_model_discovery_and_native_request(monkeypatch):
+    import json
+
+    import httpx
+
+    from app.ai.brain import complete, gemini_models
+
+    config = DEFAULTS | {"provider": "gemini", "offline": False, "model": "models/gemini-example"}
+    client = httpx.Client
+
+    def handle(request):
+        assert request.headers["x-goog-api-key"] == "test-key"
+        assert "test-key" not in str(request.url)
+        if request.method == "GET":
+            assert request.url.path == "/v1beta/models"
+            if "pageToken" in request.url.params:
+                assert request.url.params["pageToken"] == "next"
+                return httpx.Response(200, json={"models": [{
+                    "name": "models/gemini-example", "supportedGenerationMethods": ["generateContent"],
+                }]})
+            return httpx.Response(200, json={
+                "models": [{"name": "models/embedding", "supportedGenerationMethods": ["embedContent"]}],
+                "nextPageToken": "next",
+            })
+        assert request.url.path == "/v1beta/models/gemini-example:generateContent"
+        body = json.loads(request.content)
+        assert body["systemInstruction"]["parts"] == [{"text": "Reply in JSON."}]
+        assert body["generationConfig"] == {"responseMimeType": "application/json"}
+        assert body["contents"][-1] == {"role": "user", "parts": [{"text": "Connection test"}]}
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [
+            {"thought": True, "text": "private reasoning"}, {"text": '{"ok":true}'},
+        ]}}]})
+
+    monkeypatch.setattr("app.security.credentials.read_credential", lambda _: "test-key")
+    monkeypatch.setattr("app.ai.brain.httpx.Client",
+                        lambda **opts: client(transport=httpx.MockTransport(handle), **opts))
+    assert gemini_models(config) == ["gemini-example"]
+    assert complete(config, "Reply in JSON.", "Connection test", json_mode=True) == '{"ok":true}'
+
+
+def test_gemini_invalid_key_error():
+    import httpx
+
+    from app.ai.brain import provider_error
+
+    request = httpx.Request("GET", "https://generativelanguage.googleapis.com/v1beta/models")
+    response = httpx.Response(400, request=request, json={"error": {"details": [{"reason": "API_KEY_INVALID"}]}})
+    error = httpx.HTTPStatusError("Bad request", request=request, response=response)
+    assert "Google AI Studio key" in provider_error({"provider": "gemini"}, error)

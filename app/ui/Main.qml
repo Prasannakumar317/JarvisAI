@@ -891,6 +891,19 @@ ApplicationWindow {
                     Button { text: "Test provider"; enabled: root.ready; onClicked: backend.testProvider() }
                 }
                 Setting { caption: "Model name"; field: "model" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: backend.settings.provider === "gemini"
+                    Button { text: "List Gemini models"; enabled: root.ready; onClicked: backend.listGeminiModels() }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        model: backend.data.geminiModels || []
+                        enabled: count > 0 && root.ready
+                        currentIndex: model.indexOf(backend.settings.model)
+                        displayText: currentIndex < 0 ? "Choose an available Gemini model" : currentText
+                        onActivated: backend.updateSetting("model", currentText)
+                    }
+                }
                 Button {
                     text: "Use suggested model"
                     visible: backend.settings.provider === "openai"
